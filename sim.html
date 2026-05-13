@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>超构透镜离轴像差对比模拟器</title>
+    <style>
+        body { font-family: sans-serif; background: #f0f2f5; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .card { background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); padding: 20px; width: 800px; }
+        h2 { color: #1a73e8; text-align: center; margin-top: 0; }
+        .controls { display: flex; justify-content: space-around; background: #e8f0fe; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        .control-group { display: flex; flex-direction: column; align-items: center; }
+        canvas { background: #000; border-radius: 4px; cursor: crosshair; }
+        .label-group { display: flex; justify-content: space-between; width: 100%; margin-top: 5px; color: #5f6368; font-size: 12px; }
+        .description { margin-top: 15px; font-size: 14px; color: #3c4043; line-height: 1.6; border-left: 4px solid #1a73e8; padding-left: 10px; }
+        b { color: #d93025; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>超构透镜：离轴像差对比演示</h2>
+    
+    <div class="controls">
+        <div class="control-group">
+            <label>入射角度 (AOI): <span id="angleVal">0</span>°</label>
+            <input type="range" id="angleSlider" min="0" max="80" value="0" style="width:200px">
+            <div class="label-group"><span>0°</span><span>40°</span><span>80°</span></div>
+        </div>
+        <div class="control-group">
+            <label>相位模型设计</label>
+            <select id="phaseType" style="padding: 5px; border-radius: 4px;">
+                <option value="hyperbolic">常规：双曲线相位 (Hyperbolic)</option>
+                <option value="quadratic">本文：二次相位 (Quadratic)</option>
+            </select>
+        </div>
+    </div>
+
+    <canvas id="simCanvas" width="760" height="400"></canvas>
+
+    <div class="description" id="descText">
+        <b>当前状态：</b> 正入射 (0°)。两种相位均能完美聚焦。
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('simCanvas');
+const ctx = canvas.getContext('2d');
+const angleSlider = document.getElementById('angleSlider');
+const angleVal = document.getElementById('angleVal');
+const phaseType = document.getElementById('phaseType');
+const descText = document.getElementById('descText');
+
+// 光学参数
+const f = 250; // 焦距
+const lensX = 50; // 透镜位置
+const lensHeight = 300;
+const centerY = canvas.height / 2;
+
+function draw() {
+    const angleDeg = parseFloat(angleSlider.value);
+    const angleRad = (angleDeg * Math.PI) / 180;
+    const type = phaseType.value;
+    
+    angleVal.innerText = angleDeg;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 1. 绘制透镜
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(lensX, centerY - lensHeight/2);
+    ctx.lineTo(lensX, centerY + lensHeight/2);
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = '12px Arial';
+    ctx.fillText("Metalens (超构透镜)", lensX - 40, centerY - lensHeight/2 - 10);
+
+    // 2. 绘制焦平面
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = '#555';
+    ctx.beginPath();
+    ctx.moveTo(lensX + f, 0);
+    ctx.lineTo(lensX + f, canvas.height);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillText("焦平面 (Sensor)", lensX + f + 5, 20);
+
+    // 3. 计算并绘制光线
+    const numRays = 15;
+    const raySpacing = lensHeight / (numRays - 1);
+    
+    let focusY = centerY + f * Math.tan(angleRad); // 理想焦点位置
+    
+    ctx.lineWidth = 1;
+    for (let i = 0; i < numRays; i++) {
+        const y = (centerY - lensHeight/2) + i * raySpacing;
+        const distFromCenter = y - centerY;
+        
+        // 模拟像差逻辑
+        let aberration = 0;
+        if (type === 'hyperbolic') {
+            // 双曲线相位随角度增大产生剧烈彗差（与角度的平方和位置相关）
+            aberration = Math.pow(angleRad, 2) * distFromCenter * 0.8;
+            descText.innerHTML = `<b>观察：</b> 双曲线相位在大角度下产生严重的<b>彗差 (Coma)</b>。光线无法汇聚，图像边缘将极度模糊。`;
+        } else {
+            // 二次相位保持旋转不变性，但存在一定球差
+            aberration = Math.pow(distFromCenter/lensHeight, 3) * 15; 
+            descText.innerHTML = `<b>观察：</b> 二次相位表现出<b>旋转不变性</b>。尽管有轻微球差，但焦斑在 80° 时依然紧凑，实现了超广角成像。`;
+        }
+        
+        if(angleDeg === 0) descText.innerHTML = `<b>观察：</b> 正入射状态。所有光线完美汇聚于中心焦点。`;
+
+        // 绘制入射光线
+        ctx.strokeStyle = `rgba(0, 255, 255, 0.6)`;
+        ctx.beginPath();
+        ctx.moveTo(0, y - 400 * Math.tan(angleRad));
+        ctx.lineTo(lensX, y);
+        ctx.stroke();
+
+        // 绘制折射光线
+        ctx.strokeStyle = `rgba(255, 255, 0, 0.8)`;
+        ctx.beginPath();
+        ctx.moveTo(lensX, y);
+        ctx.lineTo(lensX + f, focusY + aberration);
+        ctx.stroke();
+        
+        // 绘制汇聚后的光迹
+        ctx.strokeStyle = `rgba(255, 255, 0, 0.2)`;
+        ctx.lineTo(lensX + f + 100, focusY + aberration + (aberration/f)*100);
+        ctx.stroke();
+    }
+
+    // 4. 绘制焦点强调
+    ctx.fillStyle = '#ff4444';
+    ctx.beginPath();
+    ctx.arc(lensX + f, focusY, 3, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+angleSlider.addEventListener('input', draw);
+phaseType.addEventListener('change', draw);
+draw(); // 初始化
+</script>
+</body>
+</html>
